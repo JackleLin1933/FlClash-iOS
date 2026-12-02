@@ -44,6 +44,8 @@ jobs:
           fi
 
       - name: Build Go MihomoCore.xcframework
+        env:
+          GOMOBILE_TARGET: ios/arm64
         run: |
           chmod +x scripts/build-core.sh
           ./scripts/build-core.sh

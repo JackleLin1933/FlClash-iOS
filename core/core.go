@@ -327,7 +327,7 @@ func runSingleDelayTest(proxyName string, testURL string, timeoutMs int) delayRe
 		return delayResultDTO{Name: proxyName, Delay: -1, Error: "节点不存在"}
 	}
 
-	expectedStatus, err := utils.NewIntRangesFromString[uint16]("204")
+	expectedStatus, err := utils.NewUnsignedRanges[uint16]("204")
 	if err != nil {
 		expectedStatus = nil
 	}
