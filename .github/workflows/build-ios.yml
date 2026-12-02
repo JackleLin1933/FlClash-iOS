@@ -1,0 +1,78 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Main App Bundle Identifier"
+        required: false
+        default: "com.flclash.ios.FlClashIOS"
+      app_group:
+        description: "App Group Identifier"
+        required: false
+        default: "group.com.flclash.ios"
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Apply custom Bundle ID and App Group (if specified)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          BUNDLE_ID="${{ inputs.bundle_id }}"
+          APP_GROUP="${{ inputs.app_group }}"
+          if [ "$BUNDLE_ID" != "com.flclash.ios.FlClashIOS" ]; then
+            sed -i '' "s/com.flclash.ios.FlClashIOS/${BUNDLE_ID}/g" project.yml ios/Shared/AppConstants.swift
+          fi
+          if [ "$APP_GROUP" != "group.com.flclash.ios" ]; then
+            sed -i '' "s/group.com.flclash.ios/${APP_GROUP}/g" ios/Shared/AppConstants.swift ios/App/FlClash.entitlements ios/PacketTunnel/PacketTunnel.entitlements
+          fi
+
+      - name: Build Go MihomoCore.xcframework
+        run: |
+          chmod +x scripts/build-core.sh
+          ./scripts/build-core.sh
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Archive iOS App (Unsigned)
+        run: |
+          xcodebuild archive \
+            -project FlClashIOS.xcodeproj \
+            -scheme FlClashIOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/FlClashIOS.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package Unsigned IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/FlClashIOS.xcarchive/Products/Applications/FlClashIOS.app build/Payload/
+          cd build
+          zip -r -y FlClashIOS-unsigned.ipa Payload
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlClashIOS-unsigned-ipa
+          path: build/FlClashIOS-unsigned.ipa
+          retention-days: 30
