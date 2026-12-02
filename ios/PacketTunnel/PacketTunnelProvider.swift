@@ -108,11 +108,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func startCore(yamlContent: String, tunFD: Int32, mode: ProxyMode) throws {
         #if canImport(MihomoCore)
         let homeDir = AppConstants.coreHomeDirectoryURL().path
-        try MihomocoreStartWithYAML(homeDir, yamlContent, Int(tunFD), mode.rawValue)
+        var startError: NSError?
+        let started = MihomocoreStartWithYAML(homeDir, yamlContent, Int(tunFD), mode.rawValue, &startError)
+        if !started {
+            throw startError ?? makeError("启动 Mihomo 内核失败")
+        }
 
         let savedSelections = ProfileStorage.loadSelectedNodes()
         for (group, proxy) in savedSelections where !group.isEmpty && !proxy.isEmpty {
-            try? MihomocoreSelectProxy(group, proxy)
+            var selectError: NSError?
+            _ = MihomocoreSelectProxy(group, proxy, &selectError)
         }
         #else
         throw makeError("当前工程尚未编译 MihomoCore.xcframework，请先运行 scripts/build-core.sh 或使用 GitHub Actions 构建")
@@ -134,12 +139,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         case "setMode":
             let mode = ProxyMode(rawValue: request.mode ?? "") ?? .rule
-            do {
-                try MihomocoreSetMode(mode.rawValue)
+            var modeError: NSError?
+            if MihomocoreSetMode(mode.rawValue, &modeError) {
                 ProfileStorage.saveMode(mode)
                 return TunnelResponse(ok: true, data: mode.rawValue)
-            } catch {
-                return TunnelResponse(ok: false, error: error.localizedDescription)
+            } else {
+                return TunnelResponse(ok: false, error: modeError?.localizedDescription ?? "切换代理模式失败")
             }
 
         case "proxies":
@@ -150,12 +155,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard let group = request.group, let proxy = request.proxy else {
                 return TunnelResponse(ok: false, error: "缺少策略组或节点参数")
             }
-            do {
-                try MihomocoreSelectProxy(group, proxy)
+            var selectError: NSError?
+            if MihomocoreSelectProxy(group, proxy, &selectError) {
                 ProfileStorage.saveSelectedNode(group: group, proxy: proxy)
                 return TunnelResponse(ok: true)
-            } catch {
-                return TunnelResponse(ok: false, error: error.localizedDescription)
+            } else {
+                return TunnelResponse(ok: false, error: selectError?.localizedDescription ?? "切换节点失败")
             }
 
         case "reload":
@@ -190,22 +195,22 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard let proxy = request.proxy, !proxy.isEmpty else {
                 return TunnelResponse(ok: false, error: "缺少节点名称")
             }
-            do {
-                let json = try MihomocoreTestDelayJSON(proxy, testURL, timeoutMs)
-                return TunnelResponse(ok: true, data: json)
-            } catch {
-                return TunnelResponse(ok: false, error: error.localizedDescription)
+            var delayError: NSError?
+            let json = MihomocoreTestDelayJSON(proxy, testURL, timeoutMs, &delayError)
+            if let delayError {
+                return TunnelResponse(ok: false, error: delayError.localizedDescription)
             }
+            return TunnelResponse(ok: true, data: json)
         } else {
             guard let group = request.group, !group.isEmpty else {
                 return TunnelResponse(ok: false, error: "缺少策略组名称")
             }
-            do {
-                let json = try MihomocoreTestGroupDelayJSON(group, testURL, timeoutMs)
-                return TunnelResponse(ok: true, data: json)
-            } catch {
-                return TunnelResponse(ok: false, error: error.localizedDescription)
+            var delayError: NSError?
+            let json = MihomocoreTestGroupDelayJSON(group, testURL, timeoutMs, &delayError)
+            if let delayError {
+                return TunnelResponse(ok: false, error: delayError.localizedDescription)
             }
+            return TunnelResponse(ok: true, data: json)
         }
         #else
         return TunnelResponse(ok: false, error: "MihomoCore.xcframework 未链接")

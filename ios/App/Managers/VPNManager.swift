@@ -295,11 +295,11 @@ final class VPNManager: ObservableObject {
             queue: .main
         ) { [weak self] notification in
             guard let self,
-                  let conn = notification.object as? NEVPNConnection,
-                  conn == self.manager?.connection else {
+                  let conn = notification.object as? NEVPNConnection else {
                 return
             }
             Task { @MainActor in
+                guard conn == self.manager?.connection else { return }
                 self.updateStatus(conn.status)
             }
         }
